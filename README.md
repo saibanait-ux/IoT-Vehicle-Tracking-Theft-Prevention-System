@@ -265,7 +265,17 @@ Interested in Python, Data Analytics, IoT, and AI-powered solutions.
 
 🔗 GitHub: https://github.com/saibanait-ux
 
----
+
+## 🌐 Live Demo
+
+Experience the deployed IoT Vehicle Tracking & Theft Prevention System:
+
+🚀 **[Open Live Application](https://iot-vehicle-tracking-theft-prevention-system-ajo8uc3ufxcngcrre.streamlit.app/)**
+
+The application demonstrates simulated GPS tracking, interactive vehicle monitoring, geofencing, security alerts, vehicle analytics, and virtual engine lock/unlock controls.
+
+**Deployment Platform:** Streamlit Community Cloud
+
 
 ⭐ Support
 
