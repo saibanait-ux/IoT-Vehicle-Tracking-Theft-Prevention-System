@@ -177,20 +177,20 @@ After successful deployment, the dashboard will be accessible through a public a
 
 ---
 
+
 ## 📸 Project Screenshots
 
 ### 1. Dashboard Overview
-![Dashboard Overview](project-screenshots/IMG_20261218_152519.jpg)
+![Dashboard Overview](./IMG_20261218_152519.jpg)
 
 ### 2. GPS Vehicle Tracking
-![GPS Vehicle Tracking](project-screenshots/IMG_20261218_152542.jpg)
+![GPS Vehicle Tracking](./IMG_20261218_152542.jpg)
 
 ### 3. Vehicle Analytics Dashboard
-![Vehicle Analytics](project-screenshots/IMG_20261218_152606.jpg)
+![Vehicle Analytics](./IMG_20261218_152606.jpg)
 
 ### 4. Security & Theft Detection
-![Security Monitoring](project-screenshots/IMG_20261218_152627.jpg)
-
+![Security Monitoring](./IMG_20261218_152627.jpg)
 
 
 🌍 Real-World Applications
