@@ -177,19 +177,21 @@ After successful deployment, the dashboard will be accessible through a public a
 
 ---
 
-🖥️ Dashboard Screenshots
+## 📸 Project Screenshots
 
-Screenshots of the deployed application will be added here after deployment.
+### 1. Dashboard Overview
+![Dashboard Overview](project-screenshots/IMG_20261218_152519.jpg)
 
-The planned screenshots include:
+### 2. GPS Vehicle Tracking
+![GPS Vehicle Tracking](project-screenshots/IMG_20261218_152542.jpg)
 
-- Vehicle Monitoring Overview
-- Interactive GPS Tracking Map
-- Vehicle Analytics Dashboard
-- Security & Theft Detection
-- System Testing Results
+### 3. Vehicle Analytics Dashboard
+![Vehicle Analytics](project-screenshots/IMG_20261218_152606.jpg)
 
----
+### 4. Security & Theft Detection
+![Security Monitoring](project-screenshots/IMG_20261218_152627.jpg)
+
+
 
 🌍 Real-World Applications
 
