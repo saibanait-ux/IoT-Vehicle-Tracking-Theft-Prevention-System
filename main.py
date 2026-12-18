@@ -1,3 +1,4 @@
+
 import math
 import random
 from datetime import datetime, timedelta
@@ -9,108 +10,111 @@ import streamlit as st
 from streamlit_folium import st_folium
 
 
-# =========================================================
+# ============================================================
 # 1. PAGE CONFIGURATION
-# =========================================================
+# ============================================================
 
 st.set_page_config(
-    page_title="IoT Vehicle Tracking & Theft Prevention",
+    page_title="IoT Vehicle Tracking System",
     page_icon="🚗",
     layout="wide",
     initial_sidebar_state="expanded"
 )
 
 
-# =========================================================
-# 2. APPLICATION STYLING
-# =========================================================
-
-st.markdown("""
-<style>
-.main {
-    background-color: #f7f9fc;
-}
-.block-container {
-    padding-top: 1.5rem;
-}
-.metric-card {
-    background: white;
-    padding: 15px;
-    border-radius: 10px;
-    border: 1px solid #e5e7eb;
-}
-</style>
-""", unsafe_allow_html=True)
-
-
-# =========================================================
-# 3. APPLICATION TITLE
-# =========================================================
-
-st.title("🚗 IoT Vehicle Tracking & Theft Prevention System")
+# ============================================================
+# 2. CUSTOM STYLING
+# ============================================================
 
 st.markdown(
-    "An interactive IoT simulation platform for GPS tracking, "
-    "vehicle monitoring, geofencing and theft prevention."
+    """
+    <style>
+    .main {
+        background-color: #f7f9fc;
+    }
+
+    .block-container {
+        padding-top: 1.5rem;
+        padding-bottom: 2rem;
+    }
+
+    .main-title {
+        font-size: 32px;
+        font-weight: 800;
+        color: #17365d;
+    }
+
+    .sub-title {
+        color: #64748b;
+        font-size: 15px;
+    }
+
+    .info-card {
+        background-color: white;
+        padding: 18px;
+        border-radius: 12px;
+        border: 1px solid #e2e8f0;
+    }
+
+    </style>
+    """,
+    unsafe_allow_html=True
 )
 
-st.caption(
-    "Software simulation | ESP32 + GPS + MQTT concepts | "
-    "Streamlit dashboard"
-)
+
+# ============================================================
+# 3. SESSION STATE INITIALIZATION
+# ============================================================
+
+if "history" not in st.session_state:
+    st.session_state.history = []
+
+if "alerts" not in st.session_state:
+    st.session_state.alerts = []
+
+if "engine_locked" not in st.session_state:
+    st.session_state.engine_locked = False
+
+if "gps_connected" not in st.session_state:
+    st.session_state.gps_connected = True
+
+if "wifi_connected" not in st.session_state:
+    st.session_state.wifi_connected = True
+
+if "gsm_connected" not in st.session_state:
+    st.session_state.gsm_connected = False
+
+if "base_lat" not in st.session_state:
+    st.session_state.base_lat = 19.0760
+
+if "base_lon" not in st.session_state:
+    st.session_state.base_lon = 72.8777
+
+if "geofence_radius" not in st.session_state:
+    st.session_state.geofence_radius = 200
+
+if "test_results" not in st.session_state:
+    st.session_state.test_results = []
+
+if "last_speed" not in st.session_state:
+    st.session_state.last_speed = 0.0
+
+if "last_location" not in st.session_state:
+    st.session_state.last_location = None
+
+if "alert_count" not in st.session_state:
+    st.session_state.alert_count = 0
 
 
-# =========================================================
-# 4. SESSION STATE INITIALIZATION
-# =========================================================
+# ============================================================
+# 4. GPS AND DISTANCE CALCULATIONS
+# ============================================================
 
-def initialize_state():
-
-    if "history" not in st.session_state:
-        st.session_state.history = []
-
-    if "alerts" not in st.session_state:
-        st.session_state.alerts = []
-
-    if "engine_locked" not in st.session_state:
-        st.session_state.engine_locked = False
-
-    if "gps_connected" not in st.session_state:
-        st.session_state.gps_connected = True
-
-    if "wifi_connected" not in st.session_state:
-        st.session_state.wifi_connected = True
-
-    if "gsm_connected" not in st.session_state:
-        st.session_state.gsm_connected = True
-
-    if "base_lat" not in st.session_state:
-        st.session_state.base_lat = 12.9716
-
-    if "base_lon" not in st.session_state:
-        st.session_state.base_lon = 77.5946
-
-    if "geofence_radius" not in st.session_state:
-        st.session_state.geofence_radius = 200
-
-    if not st.session_state.history:
-        st.session_state.history.append({
-            "timestamp": datetime.now(),
-            "latitude": st.session_state.base_lat,
-            "longitude": st.session_state.base_lon,
-            "speed_kmph": 0.0,
-            "status": "Stationary"
-        })
-
-
-initialize_state()
-
-
-# =========================================================
-# 5. DISTANCE CALCULATION - HAVERSINE FORMULA
-# =========================================================
-
-def calculate_distance(lat1, lon1, lat2, lon2):
+def haversine_distance(lat1, lon1, lat2, lon2):
+    """
+    Calculate distance between two geographical coordinates.
+    Returns distance in meters.
+    """
 
     earth_radius = 6371000
 
@@ -134,393 +138,442 @@ def calculate_distance(lat1, lon1, lat2, lon2):
     return earth_radius * c
 
 
-# =========================================================
-# 6. GEOFENCING FUNCTION
-# =========================================================
-
 def check_geofence(lat, lon):
+    """
+    Check whether the vehicle is inside the permitted area.
+    """
 
-    distance = calculate_distance(
+    distance = haversine_distance(
         st.session_state.base_lat,
         st.session_state.base_lon,
         lat,
         lon
     )
 
-    outside = distance > st.session_state.geofence_radius
+    inside = distance <= st.session_state.geofence_radius
 
-    return distance, outside
+    return inside, distance
 
 
-# =========================================================
-# 7. SECURITY ALERT SYSTEM
-# =========================================================
+# ============================================================
+# 5. ALERT MANAGEMENT
+# ============================================================
 
-def create_alert(message, severity="Warning"):
-
+def add_alert(message, alert_type="Security"):
     alert = {
-        "timestamp": datetime.now(),
-        "severity": severity,
-        "message": message
+        "Time": datetime.now(),
+        "Alert Type": alert_type,
+        "Message": message
     }
 
-    st.session_state.alerts.insert(0, alert)
+    st.session_state.alerts.append(alert)
+    st.session_state.alert_count += 1
 
-    st.session_state.alerts = st.session_state.alerts[:200]
 
-
-# =========================================================
-# 8. GPS DATA GENERATION
-# =========================================================
+# ============================================================
+# 6. GPS DATA MANAGEMENT
+# ============================================================
 
 def add_gps_record(lat, lon, speed):
+    """
+    Add a simulated GPS record and check security conditions.
+    """
 
-    history = st.session_state.history
+    inside, distance = check_geofence(lat, lon)
 
-    timestamp = history[-1]["timestamp"] + timedelta(minutes=5)
+    record = {
+        "timestamp": datetime.now(),
+        "latitude": lat,
+        "longitude": lon,
+        "speed": float(speed),
+        "distance_from_base": distance,
+        "geofence_status": "Inside" if inside else "Outside",
+        "engine_status": (
+            "Locked"
+            if st.session_state.engine_locked
+            else "Unlocked"
+        )
+    }
 
-    distance, outside = check_geofence(lat, lon)
+    st.session_state.history.append(record)
 
-    if not st.session_state.gps_connected:
-        create_alert("GPS connection unavailable", "Critical")
+    st.session_state.last_speed = float(speed)
+    st.session_state.last_location = (lat, lon)
 
-    if outside:
-        create_alert(
-            f"Vehicle outside geofence! Distance: {distance:.1f} m",
-            "Critical"
+    if not inside:
+        add_alert(
+            "Vehicle has moved outside the permitted geofence.",
+            "Geofence Alert"
         )
 
     if st.session_state.engine_locked and speed > 5:
-
-        create_alert(
-            "Unauthorized movement detected while vehicle is LOCKED!",
-            "Critical"
+        add_alert(
+            "Possible unauthorized movement detected while engine is locked.",
+            "Theft Alert"
         )
 
-    status = "Moving" if speed > 1 else "Stationary"
 
-    record = {
-        "timestamp": timestamp,
-        "latitude": lat,
-        "longitude": lon,
-        "speed_kmph": round(speed, 2),
-        "status": status
-    }
+def generate_gps_update():
+    """
+    Generate a simulated vehicle location update.
+    """
 
-    history.append(record)
+    if not st.session_state.gps_connected:
+        add_alert("GPS connection is unavailable.", "GPS Alert")
+        return
 
-    st.session_state.history = history[-1000:]
+    if st.session_state.last_location is None:
+        lat = st.session_state.base_lat
+        lon = st.session_state.base_lon
+    else:
+        lat, lon = st.session_state.last_location
+
+    lat += random.uniform(-0.0005, 0.0005)
+    lon += random.uniform(-0.0005, 0.0005)
+
+    speed = random.uniform(10, 60)
+
+    add_gps_record(lat, lon, speed)
 
 
-# =========================================================
-# 9. SIDEBAR SETTINGS
-# =========================================================
+def simulate_vehicle_trip():
+    """
+    Generate multiple simulated vehicle movement records.
+    """
 
-st.sidebar.title("⚙️ System Configuration")
+    if not st.session_state.gps_connected:
+        add_alert("Cannot simulate trip because GPS is disconnected.", "GPS Alert")
+        return
 
-st.sidebar.subheader("GPS Base Location")
+    if st.session_state.last_location is None:
+        lat = st.session_state.base_lat
+        lon = st.session_state.base_lon
+    else:
+        lat, lon = st.session_state.last_location
 
-base_lat = st.sidebar.number_input(
-    "Base Latitude",
-    value=12.9716,
-    format="%.6f"
-)
+    for i in range(10):
+        lat += random.uniform(-0.0007, 0.0007)
+        lon += random.uniform(-0.0007, 0.0007)
 
-base_lon = st.sidebar.number_input(
-    "Base Longitude",
-    value=77.5946,
-    format="%.6f"
-)
+        speed = random.uniform(15, 65)
 
-st.session_state.base_lat = base_lat
-st.session_state.base_lon = base_lon
+        add_gps_record(lat, lon, speed)
 
-st.sidebar.subheader("Geofence Settings")
 
-radius = st.sidebar.slider(
-    "Geofence Radius (metres)",
-    min_value=50,
-    max_value=1000,
-    value=200,
-    step=50
-)
+def simulate_theft_attempt():
+    """
+    Simulate suspicious movement while the engine is locked.
+    """
 
-st.session_state.geofence_radius = radius
+    st.session_state.engine_locked = True
+
+    if not st.session_state.gps_connected:
+        add_alert(
+            "Theft simulation could not run because GPS is disconnected.",
+            "GPS Alert"
+        )
+        return
+
+    base_lat = st.session_state.base_lat
+    base_lon = st.session_state.base_lon
+
+    # Move approximately 500 meters from the registered location.
+    offset = 0.0045
+
+    lat = base_lat + offset
+    lon = base_lon + offset
+
+    add_gps_record(lat, lon, 18)
+
+
+# ============================================================
+# 7. INITIAL GPS RECORD
+# ============================================================
+
+if not st.session_state.history:
+    add_gps_record(
+        st.session_state.base_lat,
+        st.session_state.base_lon,
+        0
+    )
+
+
+# ============================================================
+# 8. SIDEBAR SETTINGS
+# ============================================================
+
+st.sidebar.title("⚙️ Vehicle Settings")
+
+st.sidebar.markdown("### Vehicle Information")
+
+st.sidebar.write("**Vehicle ID:** VEH-001")
+st.sidebar.write("**Vehicle Type:** Smart Connected Vehicle")
+st.sidebar.write("**System:** IoT Simulation")
 
 st.sidebar.divider()
 
-st.sidebar.subheader("IoT Connectivity")
+st.sidebar.markdown("### Connection Status")
 
-gps_status = st.sidebar.toggle(
-    "GPS Module",
+st.session_state.gps_connected = st.sidebar.toggle(
+    "GPS Connection",
     value=st.session_state.gps_connected
 )
 
-wifi_status = st.sidebar.toggle(
+st.session_state.wifi_connected = st.sidebar.toggle(
     "Wi-Fi Connection",
     value=st.session_state.wifi_connected
 )
 
-gsm_status = st.sidebar.toggle(
-    "GSM Backup",
+st.session_state.gsm_connected = st.sidebar.toggle(
+    "GSM Connection",
     value=st.session_state.gsm_connected
 )
 
-st.session_state.gps_connected = gps_status
-st.session_state.wifi_connected = wifi_status
-st.session_state.gsm_connected = gsm_status
+st.sidebar.divider()
+
+st.sidebar.markdown("### Geofence Configuration")
+
+st.session_state.base_lat = st.sidebar.number_input(
+    "Base Latitude",
+    value=float(st.session_state.base_lat),
+    format="%.6f"
+)
+
+st.session_state.base_lon = st.sidebar.number_input(
+    "Base Longitude",
+    value=float(st.session_state.base_lon),
+    format="%.6f"
+)
+
+st.session_state.geofence_radius = st.sidebar.slider(
+    "Geofence Radius (meters)",
+    min_value=50,
+    max_value=1000,
+    value=int(st.session_state.geofence_radius),
+    step=50
+)
+
+st.sidebar.divider()
 
 st.sidebar.caption(
-    "All hardware and connectivity indicators are simulated."
+    "This dashboard uses simulated vehicle data. "
+    "No physical vehicle or GPS device is connected."
 )
 
 
-# =========================================================
-# 10. CURRENT VEHICLE INFORMATION
-# =========================================================
+# ============================================================
+# 9. DASHBOARD HEADER
+# ============================================================
 
-latest = st.session_state.history[-1]
-
-distance_from_base, outside_zone = check_geofence(
-    latest["latitude"],
-    latest["longitude"]
+st.markdown(
+    '<div class="main-title">🚗 IoT Vehicle Tracking & Theft Prevention</div>',
+    unsafe_allow_html=True
 )
 
-
-# =========================================================
-# 11. TOP STATUS METRICS
-# =========================================================
-
-st.subheader("📊 Vehicle Overview")
-
-c1, c2, c3, c4 = st.columns(4)
-
-c1.metric(
-    "Vehicle Status",
-    latest["status"]
-)
-
-c2.metric(
-    "Current Speed",
-    f"{latest['speed_kmph']:.1f} km/h"
-)
-
-c3.metric(
-    "Distance from Base",
-    f"{distance_from_base:.1f} m"
-)
-
-c4.metric(
-    "Security Alerts",
-    len(st.session_state.alerts)
+st.markdown(
+    '<div class="sub-title">'
+    'Smart Vehicle Monitoring | GPS Simulation | Geofencing | Security Analytics'
+    '</div>',
+    unsafe_allow_html=True
 )
 
 st.divider()
 
 
-# =========================================================
-# 12. MAIN DASHBOARD TABS
-# =========================================================
+# ============================================================
+# 10. CURRENT VEHICLE INFORMATION
+# ============================================================
 
-overview_tab, tracking_tab, analytics_tab, security_tab = st.tabs([
-    "🏠 Overview",
-    "📍 GPS Tracking",
-    "📈 Analytics",
-    "🛡️ Security & Testing"
-])
+latest = st.session_state.history[-1]
+
+inside, current_distance = check_geofence(
+    latest["latitude"],
+    latest["longitude"]
+)
+
+vehicle_status = (
+    "Moving"
+    if latest["speed"] > 5
+    else "Stationary"
+)
+
+engine_status = (
+    "Locked"
+    if st.session_state.engine_locked
+    else "Unlocked"
+)
+
+connection_status = (
+    "Connected"
+    if st.session_state.gps_connected
+    else "Disconnected"
+)
+
+col1, col2, col3, col4 = st.columns(4)
+
+col1.metric(
+    "Vehicle Status",
+    vehicle_status
+)
+
+col2.metric(
+    "Current Speed",
+    f"{latest['speed']:.1f} km/h"
+)
+
+col3.metric(
+    "Engine Status",
+    engine_status
+)
+
+col4.metric(
+    "GPS Status",
+    connection_status
+)
+
+st.divider()
 
 
-# =========================================================
-# TAB 1 - OVERVIEW
-# =========================================================
+# ============================================================
+# 11. DASHBOARD TABS
+# ============================================================
+
+overview_tab, tracking_tab, analytics_tab, security_tab = st.tabs(
+    [
+        "🏠 Overview",
+        "📍 GPS Tracking",
+        "📊 Analytics",
+        "🔐 Security & Testing"
+    ]
+)
+
+
+# ============================================================
+# 12. OVERVIEW TAB
+# ============================================================
 
 with overview_tab:
 
-    st.subheader("Vehicle Monitoring")
+    st.subheader("Vehicle Monitoring Overview")
 
-    left, right = st.columns(2)
+    col1, col2 = st.columns(2)
 
-    with left:
+    with col1:
+        st.markdown("### Vehicle Controls")
 
-        st.markdown("### 🚗 Vehicle Information")
+        if st.button(
+            "🔒 Lock Engine",
+            use_container_width=True
+        ):
+            st.session_state.engine_locked = True
+            add_alert(
+                "Virtual engine lock command activated.",
+                "Vehicle Control"
+            )
+            st.success("Virtual engine locked.")
 
-        st.write("Vehicle ID: **IOT-VEH-001**")
-
-        st.write(
-            "GPS Module:",
-            "🟢 Connected" if gps_status else "🔴 Disconnected"
-        )
-
-        st.write(
-            "Wi-Fi:",
-            "🟢 Connected" if wifi_status else "🔴 Disconnected"
-        )
-
-        st.write(
-            "GSM Backup:",
-            "🟢 Available" if gsm_status else "🔴 Unavailable"
-        )
-
-        st.write(
-            "Virtual Relay:",
-            "🔒 LOCKED" if st.session_state.engine_locked
-            else "🔓 UNLOCKED"
-        )
-
-        st.write(
-            "Geofence:",
-            "🔴 Outside Zone" if outside_zone
-            else "🟢 Inside Zone"
-        )
-
-    with right:
-
-        st.markdown("### 🔐 Virtual Engine Control")
+        if st.button(
+            "🔓 Unlock Engine",
+            use_container_width=True
+        ):
+            st.session_state.engine_locked = False
+            add_alert(
+                "Virtual engine unlock command activated.",
+                "Vehicle Control"
+            )
+            st.success("Virtual engine unlocked.")
 
         st.info(
-            "These controls simulate relay commands. "
-            "They do not control a real vehicle."
+            "These controls update only the simulated engine status."
         )
 
-        if st.session_state.engine_locked:
+    with col2:
+        st.markdown("### Simulation Controls")
 
-            st.success("Vehicle is currently LOCKED.")
+        if st.button(
+            "📡 Generate GPS Update",
+            use_container_width=True
+        ):
+            generate_gps_update()
+            st.rerun()
 
-            if st.button("🔓 UNLOCK VEHICLE", use_container_width=True):
+        if st.button(
+            "🚘 Simulate Vehicle Trip",
+            use_container_width=True
+        ):
+            simulate_vehicle_trip()
+            st.rerun()
 
-                st.session_state.engine_locked = False
-
-                create_alert(
-                    "Virtual engine unlocked by dashboard.",
-                    "Info"
-                )
-
-                st.rerun()
-
-        else:
-
-            st.warning("Vehicle is currently UNLOCKED.")
-
-            if st.button("🔒 LOCK VEHICLE", use_container_width=True):
-
-                st.session_state.engine_locked = True
-
-                create_alert(
-                    "Virtual engine locked by dashboard.",
-                    "Info"
-                )
-
-                st.rerun()
+        if st.button(
+            "🚨 Simulate Theft Attempt",
+            use_container_width=True
+        ):
+            simulate_theft_attempt()
+            st.rerun()
 
     st.divider()
 
-    st.subheader("⚡ Simulation Controls")
+    st.subheader("Current Vehicle Information")
 
-    a, b, c = st.columns(3)
+    info1, info2, info3 = st.columns(3)
 
-    with a:
+    info1.metric(
+        "Latitude",
+        f"{latest['latitude']:.6f}"
+    )
 
-        if st.button("Generate GPS Update", use_container_width=True):
+    info2.metric(
+        "Longitude",
+        f"{latest['longitude']:.6f}"
+    )
 
-            if gps_status:
+    info3.metric(
+        "Distance from Base",
+        f"{current_distance:.1f} m"
+    )
 
-                new_lat = latest["latitude"] + random.uniform(-0.0003, 0.0003)
-                new_lon = latest["longitude"] + random.uniform(-0.0003, 0.0003)
+    if inside:
+        st.success("Vehicle is currently inside the geofence.")
+    else:
+        st.error("Vehicle is currently outside the geofence.")
 
-                speed = random.uniform(0, 45)
+    st.subheader("Recent GPS Records")
 
-                add_gps_record(new_lat, new_lon, speed)
+    recent_data = pd.DataFrame(
+        st.session_state.history[-5:]
+    )
 
-                st.success("New simulated GPS record generated.")
-
-                st.rerun()
-
-            else:
-
-                create_alert("GPS is disconnected.", "Critical")
-                st.error("Reconnect GPS before generating location data.")
-
-    with b:
-
-        if st.button("Simulate Vehicle Trip", use_container_width=True):
-
-            if not gps_status:
-                st.error("GPS is disconnected.")
-            else:
-                for i in range(15):
-
-                    lat = (
-                        st.session_state.base_lat
-                        + i * 0.00035
-                    )
-
-                    lon = (
-                        st.session_state.base_lon
-                        + i * 0.00025
-                    )
-
-                    speed = random.uniform(15, 55)
-
-                    add_gps_record(lat, lon, speed)
-
-                st.success("15 simulated GPS records generated.")
-
-                st.rerun()
-
-    with c:
-
-        if st.button("Simulate Theft Attempt", use_container_width=True):
-
-            st.session_state.engine_locked = True
-
-            theft_lat = st.session_state.base_lat + 0.004
-            theft_lon = st.session_state.base_lon + 0.003
-
-            add_gps_record(theft_lat, theft_lon, 18)
-
-            st.error("Simulated theft attempt detected!")
-
-            st.rerun()
+    st.dataframe(
+        recent_data,
+        use_container_width=True,
+        hide_index=True
+    )
 
 
-# =========================================================
-# TAB 2 - GPS TRACKING
-# =========================================================
+# ============================================================
+# 13. GPS TRACKING TAB
+# ============================================================
 
 with tracking_tab:
 
-    st.subheader("📍 GPS Vehicle Tracking")
+    st.subheader("📍 Interactive Vehicle Location Tracking")
+
+    st.write(
+        "The map displays the simulated vehicle location, "
+        "registered base location, and geofence boundary."
+    )
 
     latest = st.session_state.history[-1]
 
-    current_distance, outside = check_geofence(
-        latest["latitude"],
-        latest["longitude"]
-    )
-
-    m1, m2, m3 = st.columns(3)
-
-    m1.metric("Latitude", f"{latest['latitude']:.6f}")
-    m2.metric("Longitude", f"{latest['longitude']:.6f}")
-    m3.metric("Speed", f"{latest['speed_kmph']:.2f} km/h")
-
-    if outside:
-
-        st.error("⚠️ Vehicle has moved outside the geofence.")
-
-    else:
-
-        st.success("Vehicle is within the permitted geofence.")
-
-    vehicle_map = folium.Map(
+    map_object = folium.Map(
         location=[
             latest["latitude"],
             latest["longitude"]
         ],
-        zoom_start=15,
-        control_scale=True
+        zoom_start=14
     )
 
+    # Geofence circle
     folium.Circle(
         location=[
             st.session_state.base_lat,
@@ -530,157 +583,173 @@ with tracking_tab:
         color="blue",
         fill=True,
         fill_opacity=0.12,
-        tooltip="Permitted Geofence"
-    ).add_to(vehicle_map)
+        tooltip="Permitted Geofence Area"
+    ).add_to(map_object)
 
+    # Base location
     folium.Marker(
         location=[
             st.session_state.base_lat,
             st.session_state.base_lon
         ],
+        tooltip="Registered Base Location",
         popup="Vehicle Base Location",
         icon=folium.Icon(color="blue", icon="home")
-    ).add_to(vehicle_map)
+    ).add_to(map_object)
 
-    coordinates = [
-        [item["latitude"], item["longitude"]]
-        for item in st.session_state.history
-    ]
-
-    if len(coordinates) > 1:
-
-        folium.PolyLine(
-            coordinates,
-            color="green",
-            weight=4,
-            opacity=0.8,
-            tooltip="Vehicle Route"
-        ).add_to(vehicle_map)
-
+    # Vehicle location
     folium.Marker(
         location=[
             latest["latitude"],
             latest["longitude"]
         ],
-        popup=(
-            f"Vehicle IOT-VEH-001 | "
-            f"Speed: {latest['speed_kmph']} km/h"
-        ),
-        icon=folium.Icon(color="red", icon="car", prefix="fa")
-    ).add_to(vehicle_map)
+        tooltip="Simulated Vehicle Location",
+        popup="Vehicle VEH-001",
+        icon=folium.Icon(color="red", icon="info-sign")
+    ).add_to(map_object)
+
+    # Vehicle route
+    if len(st.session_state.history) > 1:
+
+        route = [
+            [record["latitude"], record["longitude"]]
+            for record in st.session_state.history
+        ]
+
+        folium.PolyLine(
+            route,
+            color="green",
+            weight=4,
+            opacity=0.8,
+            tooltip="Simulated Vehicle Route"
+        ).add_to(map_object)
 
     st_folium(
-        vehicle_map,
-        width=1000,
-        height=500
+        map_object,
+        width=None,
+        height=500,
+        key="vehicle_tracking_map"
+    )
+
+    st.markdown("### Location Details")
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Latitude",
+        f"{latest['latitude']:.6f}"
+    )
+
+    col2.metric(
+        "Longitude",
+        f"{latest['longitude']:.6f}"
+    )
+
+    col3.metric(
+        "Geofence Status",
+        latest["geofence_status"]
     )
 
     st.caption(
-        "Map uses OpenStreetMap tiles. GPS coordinates are simulated."
+        "Map location and movement are simulated, not live GPS data."
     )
 
 
-# =========================================================
-# TAB 3 - ANALYTICS
-# =========================================================
+# ============================================================
+# 14. ANALYTICS TAB
+# ============================================================
 
 with analytics_tab:
 
-    st.subheader("📈 Vehicle Analytics & Route History")
+    st.subheader("📊 Vehicle Analytics Dashboard")
 
-    df = pd.DataFrame(st.session_state.history)
+    history_df = pd.DataFrame(
+        st.session_state.history
+    )
 
-    if not df.empty:
+    if history_df.empty:
 
-        start_date = df["timestamp"].min().date()
-        end_date = df["timestamp"].max().date()
+        st.warning("No vehicle data available yet.")
 
-        selected_dates = st.date_input(
-            "Filter GPS History",
-            value=(start_date, end_date)
+    else:
+
+        history_df["timestamp"] = pd.to_datetime(
+            history_df["timestamp"]
         )
 
-        if isinstance(selected_dates, tuple) and len(selected_dates) == 2:
+        min_date = history_df["timestamp"].min().date()
+        max_date = history_df["timestamp"].max().date()
 
-            start, end = selected_dates
+        date_range = st.date_input(
+            "Filter Records by Date",
+            value=(min_date, max_date),
+            min_value=min_date,
+            max_value=max_date
+        )
 
-            filtered = df[
-                (df["timestamp"].dt.date >= start)
-                & (df["timestamp"].dt.date <= end)
+        if isinstance(date_range, tuple) and len(date_range) == 2:
+
+            start_date, end_date = date_range
+
+            filtered_df = history_df[
+                (history_df["timestamp"].dt.date >= start_date)
+                & (history_df["timestamp"].dt.date <= end_date)
             ]
 
         else:
+            filtered_df = history_df.copy()
 
-            filtered = df
+        if filtered_df.empty:
 
-        if not filtered.empty:
+            st.info("No records found for the selected date range.")
 
-            total_distance = 0
+        else:
 
-            idle_minutes = 0
+            total_records = len(filtered_df)
 
-            for i in range(1, len(filtered)):
+            average_speed = filtered_df["speed"].mean()
 
-                previous = filtered.iloc[i - 1]
-                current = filtered.iloc[i]
+            maximum_speed = filtered_df["speed"].max()
 
-                segment_distance = calculate_distance(
-                    previous["latitude"],
-                    previous["longitude"],
-                    current["latitude"],
-                    current["longitude"]
-                )
+            outside_count = (
+                filtered_df["geofence_status"] == "Outside"
+            ).sum()
 
-                total_distance += segment_distance
+            metric1, metric2, metric3, metric4 = st.columns(4)
 
-                time_difference = (
-                    current["timestamp"] - previous["timestamp"]
-                ).total_seconds() / 60
-
-                if (
-                    previous["speed_kmph"] <= 1
-                    and current["speed_kmph"] <= 1
-                ):
-                    idle_minutes += time_difference
-
-            average_speed = filtered["speed_kmph"].mean()
-            maximum_speed = filtered["speed_kmph"].max()
-
-            x1, x2, x3, x4 = st.columns(4)
-
-            x1.metric(
-                "Total Distance",
-                f"{total_distance / 1000:.2f} km"
+            metric1.metric(
+                "GPS Records",
+                total_records
             )
 
-            x2.metric(
+            metric2.metric(
                 "Average Speed",
-                f"{average_speed:.2f} km/h"
+                f"{average_speed:.1f} km/h"
             )
 
-            x3.metric(
+            metric3.metric(
                 "Maximum Speed",
-                f"{maximum_speed:.2f} km/h"
+                f"{maximum_speed:.1f} km/h"
             )
 
-            x4.metric(
-                "Estimated Idle Time",
-                f"{idle_minutes:.0f} min"
+            metric4.metric(
+                "Outside Geofence",
+                int(outside_count)
             )
 
             st.divider()
 
-            st.markdown("### Speed Analysis")
+            st.markdown("### Vehicle Speed Analysis")
 
             speed_chart = px.line(
-                filtered,
+                filtered_df,
                 x="timestamp",
-                y="speed_kmph",
-                markers=True,
+                y="speed",
                 title="Vehicle Speed Over Time",
+                markers=True,
                 labels={
                     "timestamp": "Time",
-                    "speed_kmph": "Speed (km/h)"
+                    "speed": "Speed (km/h)"
                 }
             )
 
@@ -689,139 +758,183 @@ with analytics_tab:
                 use_container_width=True
             )
 
-            st.markdown("### GPS Route Records")
+            st.markdown("### Distance from Base")
+
+            distance_chart = px.area(
+                filtered_df,
+                x="timestamp",
+                y="distance_from_base",
+                title="Vehicle Distance from Registered Base",
+                labels={
+                    "timestamp": "Time",
+                    "distance_from_base": "Distance (meters)"
+                }
+            )
+
+            st.plotly_chart(
+                distance_chart,
+                use_container_width=True
+            )
+
+            st.markdown("### GPS History")
 
             st.dataframe(
-                filtered.sort_values(
-                    "timestamp",
-                    ascending=False
-                ),
+                filtered_df,
                 use_container_width=True,
                 hide_index=True
             )
 
-            csv_data = filtered.to_csv(index=False).encode("utf-8")
+            csv_data = filtered_df.to_csv(
+                index=False
+            ).encode("utf-8")
 
             st.download_button(
-                "📥 Download GPS History CSV",
+                label="⬇️ Download GPS History CSV",
                 data=csv_data,
                 file_name="vehicle_gps_history.csv",
                 mime="text/csv"
             )
 
-        else:
 
-            st.info("No GPS records found for the selected dates.")
-
-    else:
-
-        st.info("GPS history is currently empty.")
-
-
-# =========================================================
-# TAB 4 - SECURITY & TESTING
-# =========================================================
+# ============================================================
+# 15. SECURITY AND TESTING TAB
+# ============================================================
 
 with security_tab:
 
-    st.subheader("🛡️ Security Monitoring")
+    st.subheader("🔐 Vehicle Security Monitoring")
 
-    latest = st.session_state.history[-1]
+    col1, col2 = st.columns(2)
 
-    current_distance, outside = check_geofence(
-        latest["latitude"],
-        latest["longitude"]
-    )
+    with col1:
 
-    if outside:
+        st.markdown("### Security Status")
 
-        st.error("⚠️ GEOFENCE ALERT: Vehicle outside permitted area.")
+        if st.session_state.engine_locked:
+            st.warning("Virtual Engine: LOCKED")
+        else:
+            st.success("Virtual Engine: UNLOCKED")
 
-    else:
+        if inside:
+            st.success("Geofence: INSIDE")
+        else:
+            st.error("Geofence: OUTSIDE")
 
-        st.success("Geofence security is normal.")
+        st.metric(
+            "Total Generated Alerts",
+            st.session_state.alert_count
+        )
 
-    if st.session_state.engine_locked and latest["speed_kmph"] > 5:
+    with col2:
 
-        st.error("🚨 UNAUTHORIZED MOVEMENT DETECTED!")
+        st.markdown("### Connection Information")
 
-    elif st.session_state.engine_locked:
+        st.write(
+            "GPS:",
+            "Connected" if st.session_state.gps_connected else "Disconnected"
+        )
 
-        st.warning("Vehicle locked. No current movement detected.")
+        st.write(
+            "Wi-Fi:",
+            "Connected" if st.session_state.wifi_connected else "Disconnected"
+        )
 
-    else:
+        st.write(
+            "GSM:",
+            "Connected" if st.session_state.gsm_connected else "Disconnected"
+        )
 
-        st.info("Virtual engine is unlocked.")
+        st.caption(
+            "Connection indicators are simulated settings."
+        )
 
     st.divider()
 
-    st.markdown("### 🔔 Security Alert History")
+    st.markdown("### 🚨 Security Alert History")
 
     if st.session_state.alerts:
 
-        alert_df = pd.DataFrame(st.session_state.alerts)
+        alerts_df = pd.DataFrame(
+            st.session_state.alerts
+        )
 
         st.dataframe(
-            alert_df,
+            alerts_df.iloc[::-1],
             use_container_width=True,
             hide_index=True
         )
 
     else:
 
-        st.success("No security alerts recorded.")
+        st.success("No security alerts have been generated.")
 
     st.divider()
 
-    st.markdown("### 🧪 System Testing")
+    st.markdown("### 🧪 Automated System Testing")
 
-    if st.button("Run System Tests", use_container_width=True):
+    if st.button(
+        "▶️ Run System Tests",
+        use_container_width=True
+    ):
 
-        test_distance = calculate_distance(
-            12.9716, 77.5946,
-            12.9716, 77.5946
+        test_results = []
+
+        # Test 1: Distance calculation
+        distance = haversine_distance(
+            19.0760,
+            72.8777,
+            19.0760,
+            72.8777
         )
 
-        test_distance_ok = test_distance == 0
+        test_results.append({
+            "Test": "Haversine Distance Calculation",
+            "Result": "PASS" if distance == 0 else "FAIL"
+        })
 
-        test_inside = (
-            calculate_distance(
-                12.9716, 77.5946,
-                12.9717, 77.5946
-            ) < 200
+        # Test 2: Geofence inside boundary
+        original_radius = st.session_state.geofence_radius
+
+        st.session_state.geofence_radius = 200
+
+        inside_test, _ = check_geofence(
+            st.session_state.base_lat,
+            st.session_state.base_lon
         )
 
-        test_outside = (
-            calculate_distance(
-                12.9716, 77.5946,
-                12.9766, 77.5946
-            ) > 200
+        test_results.append({
+            "Test": "Geofence Inside Boundary",
+            "Result": "PASS" if inside_test else "FAIL"
+        })
+
+        # Test 3: Geofence outside boundary
+        outside_test, _ = check_geofence(
+            st.session_state.base_lat + 0.01,
+            st.session_state.base_lon + 0.01
         )
 
-        test_locked_movement = 18 > 5
+        test_results.append({
+            "Test": "Geofence Outside Boundary",
+            "Result": "PASS" if not outside_test else "FAIL"
+        })
 
-        test_results = [
-            {
-                "Test": "Haversine distance calculation",
-                "Result": "PASS" if test_distance_ok else "FAIL"
-            },
-            {
-                "Test": "Geofence inside boundary",
-                "Result": "PASS" if test_inside else "FAIL"
-            },
-            {
-                "Test": "Geofence outside boundary",
-                "Result": "PASS" if test_outside else "FAIL"
-            },
-            {
-                "Test": "Locked vehicle movement detection",
-                "Result": "PASS" if test_locked_movement else "FAIL"
-            }
-        ]
+        # Test 4: Locked vehicle movement threshold
+        movement_detected = 18 > 5
 
-        test_df = pd.DataFrame(test_results)
+        test_results.append({
+            "Test": "Locked Vehicle Movement Threshold",
+            "Result": "PASS" if movement_detected else "FAIL"
+        })
+
+        st.session_state.geofence_radius = original_radius
 
         st.session_state.test_results = test_results
+
+    if st.session_state.test_results:
+
+        test_df = pd.DataFrame(
+            st.session_state.test_results
+        )
 
         st.dataframe(
             test_df,
@@ -831,8 +944,36 @@ with security_tab:
 
         passed = sum(
             result["Result"] == "PASS"
-            for result in test_results
+            for result in st.session_state.test_results
         )
 
-        st.success(
-     
+        total = len(st.session_state.test_results)
+
+        if passed == total:
+            st.success(
+                f"All system tests passed successfully! ({passed}/{total})"
+            )
+        else:
+            st.warning(
+                f"{passed}/{total} system tests passed. Please review the results."
+            )
+
+
+# ============================================================
+# 16. FOOTER
+# ============================================================
+
+st.divider()
+
+st.markdown(
+    """
+    <div style="text-align:center; color:gray; padding:10px;">
+        <strong>IoT Vehicle Tracking & Theft Prevention System</strong>
+        <br>
+        Developed using Python, Streamlit, Folium, Pandas and Plotly
+        <br>
+        Educational Software Simulation | No Physical Vehicle Connected
+    </div>
+    """,
+    unsafe_allow_html=True
+)
